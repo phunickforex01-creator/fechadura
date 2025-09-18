@@ -5,10 +5,6 @@ import json
 from datetime import datetime
 from flask import Flask, request, jsonify
 import requests
-from dotenv import load_dotenv
-
-# Carrega variáveis de ambiente
-load_dotenv()
 
 app = Flask(__name__)
 
@@ -17,24 +13,19 @@ PAG_WEBHOOK_SECRET = os.getenv('PAG_WEBHOOK_SECRET', '')
 TT_CLIENT_ID = os.getenv('TT_CLIENT_ID', '')
 TT_CLIENT_SECRET = os.getenv('TT_CLIENT_SECRET', '')
 TT_LOCK_ID = os.getenv('TT_LOCK_ID', '')
-TT_API_BASE = os.getenv('TT_API_BASE', 'https://euopen.sciener.com')
+TT_API_BASE = os.getenv('TT_API_BASE', 'https://api.ttlock.com')
 OPEN_SECONDS = int(os.getenv('OPEN_SECONDS', '8'))
 SIMULATION_MODE = os.getenv('SIMULATION_MODE', 'true').lower() == 'true'
-
 
 def log_message(message):
     """Log com timestamp"""
     timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     print(f"[{timestamp}] {message}")
 
-
 def verify_signature(payload, header_signature):
-    """
-    Verifica a assinatura HMAC do webhook do PagBank
-    """
+    """Verifica a assinatura HMAC do webhook do PagBank"""
     if not PAG_WEBHOOK_SECRET:
-        log_message("⚠️  AVISO: PAG_WEBHOOK_SECRET não configurado - "
-                    "pulando validação")
+        log_message("⚠️  AVISO: PAG_WEBHOOK_SECRET não configurado - pulando validação")
         return True
 
     if not header_signature:
@@ -42,18 +33,15 @@ def verify_signature(payload, header_signature):
         return False
 
     try:
-        # Remove o prefixo 'sha256=' se existir
         if header_signature.startswith('sha256='):
             header_signature = header_signature[7:]
 
-        # Calcula a assinatura esperada
         expected_signature = hmac.new(
             PAG_WEBHOOK_SECRET.encode('utf-8'),
             payload,
             hashlib.sha256
         ).hexdigest()
 
-        # Compara as assinaturas
         is_valid = hmac.compare_digest(expected_signature, header_signature)
 
         if is_valid:
@@ -67,11 +55,8 @@ def verify_signature(payload, header_signature):
         log_message(f"❌ Erro ao validar assinatura: {str(e)}")
         return False
 
-
 def get_ttlock_access_token():
-    """
-    Obtém token de acesso da API TTLock
-    """
+    """Obtém token de acesso da API TTLock"""
     if SIMULATION_MODE:
         log_message("🔧 [SIMULAÇÃO] Obtendo token de acesso TTLock...")
         return "token_simulado_123"
@@ -94,31 +79,24 @@ def get_ttlock_access_token():
             log_message("✅ Token de acesso TTLock obtido com sucesso")
             return access_token
         else:
-            log_message("❌ Token de acesso não encontrado na "
-                        "resposta da TTLock")
+            log_message("❌ Token de acesso não encontrado na resposta da TTLock")
             return None
 
     except requests.exceptions.RequestException as e:
         log_message(f"❌ Erro ao obter token TTLock: {str(e)}")
         return None
 
-
 def open_ttlock(lock_id, seconds):
-    """
-    Abre a fechadura TTLock por X segundos
-    """
+    """Abre a fechadura TTLock por X segundos"""
     if SIMULATION_MODE:
-        log_message(f"🔧 [SIMULAÇÃO] Abrindo fechadura {lock_id} por "
-                    f"{seconds} segundos...")
+        log_message(f"🔧 [SIMULAÇÃO] Abrindo fechadura {lock_id} por {seconds} segundos...")
         return True
 
     try:
-        # Obtém token de acesso
         access_token = get_ttlock_access_token()
         if not access_token:
             return False
 
-        # Chama API para abrir fechadura
         url = f"{TT_API_BASE}/v3/lock/unlock"
         headers = {
             'Authorization': f'Bearer {access_token}',
@@ -126,7 +104,7 @@ def open_ttlock(lock_id, seconds):
         }
         data = {
             'lockId': lock_id,
-            'unlockTime': seconds * 1000  # TTLock usa milissegundos
+            'unlockTime': seconds * 1000
         }
 
         response = requests.post(url, headers=headers, json=data, timeout=10)
@@ -135,64 +113,49 @@ def open_ttlock(lock_id, seconds):
         result = response.json()
 
         if result.get('errcode') == 0:
-            log_message(f"✅ Fechadura {lock_id} aberta por {seconds} "
-                        "segundos")
+            log_message(f"✅ Fechadura {lock_id} aberta por {seconds} segundos")
             return True
         else:
-            log_message(f"❌ Erro da TTLock: "
-                        f"{result.get('errmsg', 'Erro desconhecido')}")
+            log_message(f"❌ Erro da TTLock: {result.get('errmsg', 'Erro desconhecido')}")
             return False
 
     except requests.exceptions.RequestException as e:
         log_message(f"❌ Erro ao abrir fechadura: {str(e)}")
         return False
 
-
 @app.route('/webhook/pagamento', methods=['POST'])
 def webhook_pagamento():
-    """
-    Endpoint que recebe webhooks do PagBank
-    """
+    """Endpoint que recebe webhooks do PagBank"""
     try:
         log_message("📥 Webhook recebido do PagBank")
 
-        # Obtém dados da requisição
         payload = request.get_data()
         header_signature = request.headers.get('X-Signature', '')
 
-        # Log do payload (apenas primeiros 200 caracteres por segurança)
-        payload_preview = payload.decode('utf-8')[:200] + (
-            '...' if len(payload) > 200 else '')
+        payload_preview = payload.decode('utf-8')[:200] + ('...' if len(payload) > 200 else '')
         log_message(f"📄 Payload: {payload_preview}")
 
-        # Verifica assinatura
         if not verify_signature(payload, header_signature):
             log_message("❌ Webhook rejeitado - assinatura inválida")
             return jsonify({'error': 'Assinatura inválida'}), 401
 
-        # Parse do JSON
         try:
             webhook_data = json.loads(payload.decode('utf-8'))
         except json.JSONDecodeError as e:
             log_message(f"❌ Erro ao fazer parse do JSON: {str(e)}")
             return jsonify({'error': 'JSON inválido'}), 400
 
-        # Extrai informações do pagamento
         status = webhook_data.get('status', '')
         transaction_id = webhook_data.get('id', 'N/A')
         amount = webhook_data.get('amount', 0)
 
         log_message(f"💳 Pagamento ID: {transaction_id}")
-        log_message(f"💰 Valor: R$ {amount/100:.2f}" if amount else
-                    "💰 Valor: N/A")
+        log_message(f"💰 Valor: R$ {amount/100:.2f}" if amount else "💰 Valor: N/A")
         log_message(f"📊 Status: {status}")
 
-        # Verifica se pagamento foi aprovado
         if status.lower() in ['paid', 'approved', 'autorizado', 'capturado']:
-            log_message("✅ Pagamento aprovado - iniciando abertura da "
-                        "fechadura")
+            log_message("✅ Pagamento aprovado - iniciando abertura da fechadura")
 
-            # Abre a fechadura
             success = open_ttlock(TT_LOCK_ID, OPEN_SECONDS)
 
             if success:
@@ -209,10 +172,8 @@ def webhook_pagamento():
                     'message': 'Falha ao abrir fechadura',
                     'transaction_id': transaction_id
                 }), 500
-
         else:
-            log_message(f"⏳ Pagamento não aprovado (status: {status}) - "
-                        "fechadura não será aberta")
+            log_message(f"⏳ Pagamento não aprovado (status: {status}) - fechadura não será aberta")
             return jsonify({
                 'status': 'ignored',
                 'message': 'Pagamento não aprovado',
@@ -223,24 +184,18 @@ def webhook_pagamento():
         log_message(f"❌ Erro interno: {str(e)}")
         return jsonify({'error': 'Erro interno do servidor'}), 500
 
-
 @app.route('/health', methods=['GET'])
 def health_check():
-    """
-    Endpoint de health check
-    """
+    """Endpoint de health check"""
     return jsonify({
         'status': 'ok',
         'simulation_mode': SIMULATION_MODE,
         'timestamp': datetime.now().isoformat()
     }), 200
 
-
 @app.route('/', methods=['GET'])
 def home():
-    """
-    Página inicial com informações do sistema
-    """
+    """Página inicial com informações do sistema"""
     return jsonify({
         'message': 'Sistema PagBank + TTLock ativo',
         'endpoints': {
@@ -250,13 +205,10 @@ def home():
         'simulation_mode': SIMULATION_MODE
     }), 200
 
-
 if __name__ == '__main__':
     log_message("🚀 Iniciando sistema PagBank + TTLock")
-    log_message(f"🔧 Modo simulação: "
-                f"{'ATIVO' if SIMULATION_MODE else 'INATIVO'}")
+    log_message(f"🔧 Modo simulação: {'ATIVO' if SIMULATION_MODE else 'INATIVO'}")
 
-    # Verifica configurações essenciais
     if not SIMULATION_MODE:
         if not TT_CLIENT_ID or not TT_CLIENT_SECRET:
             log_message("⚠️  AVISO: Credenciais TTLock não configuradas")
@@ -266,6 +218,5 @@ if __name__ == '__main__':
     if not PAG_WEBHOOK_SECRET:
         log_message("⚠️  AVISO: Secret do webhook PagBank não configurado")
 
-    # Para o Render, use a porta da variável de ambiente
     port = int(os.getenv('PORT', 5000))
     app.run(host='0.0.0.0', port=port, debug=False)
