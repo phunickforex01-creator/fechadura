@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: pagbank-ttlock
+    env: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    envVars:
+      - key: PAG_WEBHOOK_SECRET
+        sync: false
+      - key: TT_CLIENT_ID
+        sync: false
+      - key: TT_CLIENT_SECRET
+        sync: false
+      - key: TT_LOCK_ID
+        sync: false
+      - key: TT_API_BASE
+        value: https://api.ttlock.com
+      - key: OPEN_SECONDS
+        value: 8
+      - key: SIMULATION_MODE
+        value: false
